@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -232,7 +233,10 @@ func (ce *ConfigEditor) load() (key, plaintext []byte, err error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		plaintext = []byte("initial: data\n")
+		plaintext, err = initialPlaintext()
+		if err != nil {
+			return nil, nil, err
+		}
 		if err := ce.encryptAndSave(plaintext, key); err != nil {
 			return nil, nil, fmt.Errorf("credentials: create initial file: %w", err)
 		}
@@ -244,7 +248,11 @@ func (ce *ConfigEditor) load() (key, plaintext []byte, err error) {
 			return nil, nil, err
 		}
 		if !credsExist {
-			return key, []byte("initial: data\n"), nil
+			plaintext, err = initialPlaintext()
+			if err != nil {
+				return nil, nil, err
+			}
+			return key, plaintext, nil
 		}
 
 		blob, err := os.ReadFile(ce.CredentialsFile)
@@ -305,4 +313,19 @@ func (ce *ConfigEditor) editorCommand() string {
 func fileExists(name string) bool {
 	info, err := os.Stat(name)
 	return err == nil && !info.IsDir()
+}
+
+// secretKeyBaseBytes is the entropy for a freshly generated secret_key_base:
+// 32 bytes, hex-encoded to 64 lowercase characters.
+const secretKeyBaseBytes = 32
+
+// initialPlaintext is the YAML a brand-new credentials file starts with.
+// Existing files are never rewritten here: this runs only when no credentials
+// file is present.
+func initialPlaintext() ([]byte, error) {
+	raw := make([]byte, secretKeyBaseBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, fmt.Errorf("credentials: generate secret_key_base: %w", err)
+	}
+	return []byte("secret_key_base: " + hex.EncodeToString(raw) + "\n"), nil
 }
